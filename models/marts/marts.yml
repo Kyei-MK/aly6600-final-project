@@ -1,0 +1,308 @@
+version: 2
+
+# The star schema. Most tests sit on keys, because the two ways this star
+# can give a wrong number without an error are a duplicated dimension key
+# (fan out, every measure inflated) and an unmatched foreign key (rows
+# dropped or left without context).
+
+models:
+  # ------------------------------------------------------------------
+  # Facts
+  # ------------------------------------------------------------------
+  - name: fct_order_line
+    description: >
+      Central fact. One row per menu item on a customer's order (4,988).
+      Transaction grain. order_id is a degenerate dimension.
+    columns:
+      - name: order_line_key
+        description: >
+          Hash of (order_id, item_id), the grain of this table. Must be
+          unique. The raw export held 23 of these pairs twice (O7), and in
+          Milestone 2 the second copies added 433.98 to delivered sales (S1).
+          A duplicate here means the fold in int_order_lines has failed and
+          gross_sales_amount, net_sales_amount and commission_amount are all
+          overstated by the copied line.
+        tests:
+          - unique
+          - not_null
+
+      - name: order_id
+        description: >
+          Degenerate dimension (DD). Groups lines into orders. Required, or
+          COUNT(DISTINCT order_id) would undercount orders.
+        tests:
+          - not_null
+
+      - name: customer_key
+        description: >
+          Points at the dim_customer version that was true on the order date.
+          NULL would mean the point in time join found no version, which
+          happens if effective dates leave a gap. That order's sales would
+          then disappear from every report grouped by tier or city.
+          The relationship test proves each key exists in dim_customer.
+        tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('dim_customer')
+                field: customer_key
+
+      - name: restaurant_key
+        description: >
+          Points at the dim_restaurant version in force on the order date.
+          commission_amount is computed through this join, so a missing key
+          would leave the line with no commission and understate what
+          MetroEats earned from that restaurant.
+        tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('dim_restaurant')
+                field: restaurant_key
+
+      - name: menu_item_key
+        description: >
+          Points at dim_menu_item. Without it a line has no category, and
+          sales by category would show an unlabelled bar.
+        tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('dim_menu_item')
+                field: menu_item_key
+
+      - name: driver_key
+        description: >
+          Points at dim_driver. A missing key would remove the line from any
+          driver workload or scheduling view, which is where the 51 orders
+          dated before a hire date (O18) already make the numbers fragile.
+        tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('dim_driver')
+                field: driver_key
+
+      - name: date_key
+        description: >
+          YYYYMMDD key into dim_date. If dim_date stopped short of the last
+          order, the newest lines would vanish from every monthly trend.
+        tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('dim_date')
+                field: date_key
+
+      - name: time_of_day_key
+        description: >
+          Hour of the order, 0 to 23, into dim_time_of_day. A value outside
+          that range would mean the datetime was cast wrongly, and the line
+          would fall out of the lunch and dinner peaks used for driver
+          scheduling.
+        tests:
+          - relationships:
+              arguments:
+                to: ref('dim_time_of_day')
+                field: time_of_day_key
+
+      - name: order_profile_key
+        description: >
+          Carries status and payment method. Every sales measure is filtered
+          to Delivered through this key, so a NULL here would make a line
+          impossible to include or exclude correctly.
+        tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('dim_order_profile')
+                field: order_profile_key
+
+  - name: fct_order
+    description: >
+      Companion fact. One row per customer order (2,600). Holds tip, which
+      is true for the order and not for any one line.
+    columns:
+      - name: order_id
+        description: >
+          Primary key and degenerate dimension. Must be unique, because tip
+          is summed from this table. One duplicated order adds its tip twice,
+          the same overstatement that line level summing caused in
+          Milestone 1 (11,194.00 against the true 5,831.50).
+        tests:
+          - unique
+          - not_null
+
+      - name: customer_key
+        description: >
+          Same point in time join as the line fact. A NULL here would lose
+          that order's tip from any tip by tier or tip by city report.
+        tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('dim_customer')
+                field: customer_key
+
+  # ------------------------------------------------------------------
+  # Dimensions
+  # ------------------------------------------------------------------
+  - name: dim_customer
+    description: >
+      One row per version of a customer. Type 2 on zip, city, state and
+      loyalty_tier. Type 1 on name, email and phone. Type 0 on signup_date.
+    columns:
+      - name: customer_key
+        description: >
+          Surrogate key for dim_customer. Must be unique because it is the
+          primary key: a duplicate would make fct_order_line fan out when it
+          joins this dimension, so every order of that customer would be
+          counted twice in gross_sales_amount and in the tier comparison.
+        tests:
+          - unique
+          - not_null
+
+      - name: customer_id
+        description: >
+          Natural key. Not unique here by design, since each Type 2 version
+          repeats it. It identifies the customer, the surrogate key
+          identifies the version.
+        tests:
+          - not_null
+
+      - name: is_current
+        description: >
+          Y for the open version, N for a closed one. Dashboards that show
+          customers as they are today filter on Y. Any other value, or a NULL,
+          would make that filter silently drop customers.
+        tests:
+          - accepted_values:
+              arguments:
+                values: ['Y', 'N']
+
+      - name: loyalty_tier
+        description: >
+          Tier held during this version. The Milestone 2 tier comparison (A3)
+          is rebuilt on this column, so only the three real tiers may appear.
+        tests:
+          - accepted_values:
+              arguments:
+                values: ['Bronze', 'Silver', 'Gold']
+
+  - name: dim_restaurant
+    description: >
+      One row per version of a restaurant. Type 2 on commission_rate, Type 1
+      on everything else. Chain hierarchy flattened in.
+    columns:
+      - name: restaurant_key
+        description: >
+          Surrogate key. A duplicate would fan out fct_order_line and double
+          the commission_amount of every order from that restaurant.
+        tests:
+          - unique
+          - not_null
+
+      - name: cuisine
+        description: >
+          Ten cuisines. The raw table had eleven because 'sushi' and 'Sushi'
+          were counted apart (R2). An eleventh value here means a duplicate
+          restaurant slipped past int_restaurants.
+        tests:
+          - accepted_values:
+              arguments:
+                values: ['BBQ', 'Burgers', 'Indian', 'Mexican', 'Pizza',
+                         'Ramen', 'Salads', 'Sushi', 'Thai', 'Vegan']
+
+      - name: activity_status
+        description: >
+          is_active decoded from 1 and 0 into words. The Milestone 2 exposure
+          question (A9, sales from now inactive restaurants) filters on
+          Inactive, so any third value would hide restaurants from it.
+        tests:
+          - accepted_values:
+              arguments:
+                values: ['Active', 'Inactive']
+
+  - name: dim_menu_item
+    description: One row per menu item (214). All attributes Type 1.
+    columns:
+      - name: menu_item_key
+        description: >
+          Surrogate key. A duplicate doubles every line of that item, and the
+          top sellers list (Milestone 2, A7) would be wrong at the top.
+        tests:
+          - unique
+          - not_null
+
+      - name: item_category
+        description: >
+          Five categories only. In orders this column had fifteen spellings
+          (O11). This test proves the star reads the clean menu_items value.
+        tests:
+          - accepted_values:
+              arguments:
+                values: ['Appetizer', 'Dessert', 'Drink', 'Entree', 'Side']
+
+  - name: dim_driver
+    description: One row per driver (30). Type 1, hire_date Type 0.
+    columns:
+      - name: driver_key
+        description: >
+          Surrogate key. A duplicate doubles that driver's delivered orders
+          and tips in any driver ranking.
+        tests:
+          - unique
+          - not_null
+
+  - name: dim_date
+    description: One row per calendar day, 2024-01-01 to 2025-12-31.
+    columns:
+      - name: date_key
+        description: >
+          YYYYMMDD key. A duplicated day would double every order placed on
+          it in monthly and running totals.
+        tests:
+          - unique
+          - not_null
+
+      - name: month_coverage
+        description: >
+          Full month, Partial month or No data yet. Trend queries filter on
+          Full month so February 2025 (four days, O22) is never compared with
+          a full month.
+        tests:
+          - accepted_values:
+              arguments:
+                values: ['Full month', 'Partial month', 'No data yet']
+
+  - name: dim_time_of_day
+    description: One row per hour of the day (24).
+    columns:
+      - name: time_of_day_key
+        description: >
+          The hour, 0 to 23. A repeated hour would double every order placed
+          in it and make that hour look like the peak.
+        tests:
+          - unique
+          - not_null
+
+  - name: dim_order_profile
+    description: >
+      Junk dimension. One row per payment method and order status pair (6).
+    columns:
+      - name: order_profile_key
+        description: >
+          Surrogate key. Must be unique, because every fact row joins here to
+          learn whether it counts toward sales.
+        tests:
+          - unique
+          - not_null
+
+      - name: order_status
+        description: >
+          Delivered or Cancelled. Delivered sales filter on this value, so a
+          third value would leave its orders in neither group.
+        tests:
+          - accepted_values:
+              arguments:
+                values: ['Delivered', 'Cancelled']
