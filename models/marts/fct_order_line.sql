@@ -18,7 +18,8 @@
 --                       an additive amount.
 -- tip is not here. It is an order fact and lives in fct_order.
 --
--- Every dimension is joined with LEFT JOIN. If a key failed to match,
+-- Every dimension is joined with LEFT JOIN, the date and hour included,
+-- so each key comes from its dimension and the DAG shows all seven. If a key failed to match,
 -- the row would stay with a NULL key and the not_null tests would fail
 -- loudly. An INNER JOIN would drop the row and the sales with it, quietly.
 -- The two Type 2 dimensions are matched on the order date as well as the
@@ -34,8 +35,8 @@ SELECT
         CONCAT(CAST(order_line.order_id AS STRING), '-', CAST(order_line.item_id AS STRING))
     )                                                          AS order_line_key,
     order_line.order_id,
-    CAST(FORMAT_DATE('%Y%m%d', order_line.order_date) AS INT64) AS date_key,
-    EXTRACT(HOUR FROM order_line.order_datetime)               AS time_of_day_key,
+    calendar.date_key,
+    time_of_day.time_of_day_key,
     customer.customer_key,
     restaurant.restaurant_key,
     menu_item.menu_item_key,
@@ -49,6 +50,10 @@ SELECT
         - COALESCE(order_line.discount_amount, 0)              AS net_sales_amount,
     order_line.gross_sales_amount * restaurant.commission_rate AS commission_amount
 FROM order_line
+LEFT JOIN {{ ref('dim_date') }} AS calendar
+       ON order_line.order_date = calendar.full_date
+LEFT JOIN {{ ref('dim_time_of_day') }} AS time_of_day
+       ON EXTRACT(HOUR FROM order_line.order_datetime) = time_of_day.hour_24
 LEFT JOIN {{ ref('dim_customer') }} AS customer
        ON order_line.customer_id = customer.customer_id
       AND order_line.order_date BETWEEN customer.effective_date AND customer.expiration_date
