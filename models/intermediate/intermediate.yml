@@ -1,0 +1,57 @@
+version: 2
+
+# The intermediate layer is where the two most fragile repairs happen:
+# folding the repeated order keys and removing the duplicate restaurants.
+# Both are tested here, before the marts are built on top of them.
+
+models:
+  - name: int_order_lines
+    description: >
+      One row per item on an order (4,988). The 23 repeated (order_id,
+      item_id) pairs are folded with the lower quantity and the larger
+      discount. gross_sales_amount is unit_price x quantity.
+    columns:
+      - name: order_id
+        description: >
+          Half of the line key and the degenerate dimension carried into both
+          facts. A NULL would create a line that belongs to no order, the
+          phantom row of my insertion anomaly (NC2), and inflate the line
+          count while adding nothing to COUNT(DISTINCT order_id).
+        tests:
+          - not_null
+      - name: item_id
+        description: >
+          The other half of the line key. A NULL item would find no row in
+          dim_menu_item, so its sales would appear under no category.
+        tests:
+          - not_null
+
+  - name: int_orders
+    description: >
+      One row per order (2,600). The only place tip is read from, so it
+      exists once per order before anything sums it.
+    columns:
+      - name: order_id
+        description: >
+          Must be unique. If the GROUP BY ever let an order through twice
+          (for example a line with a different tip), fct_order would carry
+          the order twice and SUM(tip_amount) would climb back toward the
+          11,194.00 that line level summing produced in Milestone 1 (NG4).
+        tests:
+          - unique
+          - not_null
+
+  - name: int_restaurants
+    description: >
+      One row per real restaurant (40). Ids 41 and 42 removed, chain and
+      location split out of the name.
+    columns:
+      - name: restaurant_name
+        description: >
+          Must be unique once the duplicates are removed. restaurant_id was
+          unique in the raw table and still hid two restaurants entered twice
+          (R4). Testing the name catches that pattern if it returns, before a
+          sales by restaurant report shows the same restaurant on two rows.
+        tests:
+          - unique
+          - not_null

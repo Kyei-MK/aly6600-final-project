@@ -1,0 +1,126 @@
+version: 2
+
+# Staging tests guard the cleaning rules. Each one fails if a value that
+# Milestone 1 profiling found in the raw export gets past staging, so the
+# problem is stopped here and never reaches the star.
+
+models:
+  - name: stg_orders
+    description: >
+      One row per row of the raw orders export (5,011). Cleaned and typed.
+      No filtering. Placeholder quantity 99 is NULL, status and payment
+      method are standardised, copied descriptions are not carried.
+    columns:
+      - name: order_id
+        description: >
+          Order number from the source. Must never be NULL because
+          int_order_lines groups on it. A NULL order_id is exactly the phantom
+          row my Milestone 1 insertion anomaly created (NC2), and it would be
+          counted as a line that belongs to no order.
+        tests:
+          - not_null
+
+      - name: order_status
+        description: >
+          Delivered or Cancelled. The raw column held five spellings of two
+          states (O11). Every sales measure in the marts filters on this
+          value through dim_order_profile, so a sixth spelling such as
+          'DELIVERED ' would fall out of the Delivered filter and quietly
+          remove its orders from delivered sales.
+        tests:
+          - accepted_values:
+              arguments:
+                values: ['Delivered', 'Cancelled']
+
+      - name: payment_method
+        description: >
+          apple_pay, card or paypal after LOWER. The raw column held five
+          spellings of three methods. An unexpected value would build a new
+          row in the junk dimension and split the payment mix chart.
+        tests:
+          - accepted_values:
+              arguments:
+                values: ['apple_pay', 'card', 'paypal']
+
+      - name: quantity
+        description: >
+          Units on the line, NULL where the source wrote the placeholder 99.
+          Only 1, 2 and 3 are real quantities. The 62 rows holding 99 carried
+          47.1% of all line_total (O9), so if a new placeholder such as 999
+          appears, gross_sales_amount would balloon and nearly double the
+          average order value again. NULLs are ignored by this test on
+          purpose, because NULL is how staging marks the placeholder.
+        tests:
+          - accepted_values:
+              arguments:
+                values: [1, 2, 3]
+                quote: false
+
+  - name: stg_customers
+    description: One row per customer (200). Cleaned and typed. No filtering.
+    columns:
+      - name: customer_id
+        description: >
+          Natural key of the customer and the unique_key of snap_customers.
+          If it repeated, the snapshot would hold two current rows for one
+          customer, dim_customer would carry two versions for the same dates,
+          and every order of that customer would join twice in fct_order_line,
+          doubling that customer's sales.
+        tests:
+          - unique
+          - not_null
+
+      - name: loyalty_tier
+        description: >
+          Bronze, Silver or Gold. Watched by the Type 2 snapshot. A casing
+          variant (GOLD) would be read as a change of tier and open a false
+          new version of the customer.
+        tests:
+          - accepted_values:
+              arguments:
+                values: ['Bronze', 'Silver', 'Gold']
+
+  - name: stg_restaurants
+    description: >
+      One row per restaurant id (42), duplicates included. Deduplication is
+      reshaping and happens in int_restaurants.
+    columns:
+      - name: restaurant_id
+        description: >
+          Unique in the source (R4), and it passes this test even though two
+          restaurants are entered twice under different ids. That is why
+          int_restaurants carries a second uniqueness test on the name.
+        tests:
+          - unique
+          - not_null
+
+  - name: stg_menu_items
+    description: One row per menu item (214), Item 51 included.
+    columns:
+      - name: item_id
+        description: >
+          Natural key of the menu item. A duplicate would give two rows in
+          dim_menu_item for one item and double every line that joins to it.
+        tests:
+          - unique
+          - not_null
+
+      - name: item_category
+        description: >
+          One of the five clean categories. menu_items is the reference the
+          star trusts for category (Observation 3), so it must stay clean.
+        tests:
+          - accepted_values:
+              arguments:
+                values: ['Appetizer', 'Dessert', 'Drink', 'Entree', 'Side']
+
+  - name: stg_drivers
+    description: One row per driver (30). Cleaned and typed. No filtering.
+    columns:
+      - name: driver_id
+        description: >
+          Natural key of the driver. A duplicate would double every delivery
+          of that driver once fct_order_line joins dim_driver.
+        tests:
+          - unique
+          - not_null

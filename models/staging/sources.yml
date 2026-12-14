@@ -1,0 +1,25 @@
+version: 2
+
+# The five MetroEats tables exactly as I loaded them in Milestone 1
+# (typed schema, Auto detect off, zip columns as STRING).
+# This is the only file that names the raw tables. Every staging model
+# reaches them through source(), and nothing below staging does.
+
+sources:
+  - name: metroeats
+    description: >
+      Raw export of the MetroEats ordering system, loaded once into the
+      final_project dataset. Never edited by this project.
+    database: project-89403b34-c9a3-4fc8-9d4
+    schema: final_project
+    tables:
+      - name: orders
+        description: One row per item on an order (5,011 rows, 23 repeated keys).
+      - name: customers
+        description: One row per customer (200 rows).
+      - name: restaurants
+        description: One row per restaurant id (42 rows, 2 entered twice).
+      - name: menu_items
+        description: One row per menu item (214 rows).
+      - name: drivers
+        description: One row per delivery driver (30 rows).
