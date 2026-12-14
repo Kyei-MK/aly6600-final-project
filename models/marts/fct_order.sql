@@ -22,8 +22,8 @@ WITH ord AS (
 
 SELECT
     ord.order_id,
-    CAST(FORMAT_DATE('%Y%m%d', ord.order_date) AS INT64)  AS date_key,
-    EXTRACT(HOUR FROM ord.order_datetime)                 AS time_of_day_key,
+    calendar.date_key,
+    time_of_day.time_of_day_key,
     customer.customer_key,
     restaurant.restaurant_key,
     driver.driver_key,
@@ -33,6 +33,10 @@ SELECT
     ord.units_ordered,
     ord.basket_amount
 FROM ord
+LEFT JOIN {{ ref('dim_date') }} AS calendar
+       ON ord.order_date = calendar.full_date
+LEFT JOIN {{ ref('dim_time_of_day') }} AS time_of_day
+       ON EXTRACT(HOUR FROM ord.order_datetime) = time_of_day.hour_24
 LEFT JOIN {{ ref('dim_customer') }} AS customer
        ON ord.customer_id = customer.customer_id
       AND ord.order_date BETWEEN customer.effective_date AND customer.expiration_date
