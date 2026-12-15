@@ -3,3 +3,4 @@ dbt_packages/
 logs/
 *.json
 .user.yml
+dbt_internal_packages/
