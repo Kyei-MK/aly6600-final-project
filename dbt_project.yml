@@ -1,9 +1,9 @@
-# MetroEats star schema, ALY6600 Final Project Milestone 3
+# MetroEats star schema, ALY6600 Final Project (Milestones 3 and 4)
 # Kwaku Kyei Manu
 #
 # Layers follow the medallion idea from Module 2:
 #   staging       cleans, renames and casts one source table each   (views)
-#   intermediate  folds, joins and reshapes across sources          (views)
+#   intermediate  combines, joins and reshapes across sources       (views)
 #   marts         the star schema: fct_ and dim_ tables             (tables)
 # Snapshots keep the Type 2 history and are built with dbt snapshot.
 

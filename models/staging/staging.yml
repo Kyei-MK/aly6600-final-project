@@ -88,8 +88,12 @@ models:
       - name: restaurant_id
         description: >
           Unique in the source (R4), and it passes this test even though two
-          restaurants are entered twice under different ids. That is why
-          int_restaurants carries a second uniqueness test on the name.
+          restaurants are entered twice under different ids. int_restaurants
+          removes such duplicates by name, so a restaurant entered twice in
+          future is caught downstream by not_null on
+          fct_order_line.restaurant_key, which fails if the removed id has
+          orders. The unique test on int_restaurants.restaurant_name cannot
+          fail and does not catch it.
         tests:
           - unique
           - not_null
