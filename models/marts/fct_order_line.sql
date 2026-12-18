@@ -1,4 +1,4 @@
-{{ config(materialized='table') }}
+{{ config(materialized='table', cluster_by=['date_key', 'restaurant_key']) }}
 
 -- fct_order_line   (the central fact of the star)
 -- Grain: one row per menu item on a customer's order, 4,988 rows.
