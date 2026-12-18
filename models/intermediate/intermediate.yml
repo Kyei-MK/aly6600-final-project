@@ -1,15 +1,16 @@
 version: 2
 
 # The intermediate layer is where the two most fragile repairs happen:
-# folding the repeated order keys and removing the duplicate restaurants.
+# combining the repeated order keys and removing the duplicate restaurants.
 # Both are tested here, before the marts are built on top of them.
 
 models:
   - name: int_order_lines
     description: >
-      One row per item on an order (4,988). The 23 repeated (order_id,
-      item_id) pairs are folded with the lower quantity and the larger
-      discount. gross_sales_amount is unit_price x quantity.
+      One row per item on an order (4,988). Of the 23 repeated (order_id,
+      item_id) pairs, the 3 that are identical after cleaning are kept once
+      and the 20 that differ are added together, because they are separate
+      lines of the same item. gross_sales_amount is unit_price x quantity.
     columns:
       - name: order_id
         description: >
@@ -48,10 +49,13 @@ models:
     columns:
       - name: restaurant_name
         description: >
-          Must be unique once the duplicates are removed. restaurant_id was
-          unique in the raw table and still hid two restaurants entered twice
-          (R4). Testing the name catches that pattern if it returns, before a
-          sales by restaurant report shows the same restaurant on two rows.
+          Must be unique, and it always will be, because ROW_NUMBER in this
+          same model keeps one row per lower case name. So this test only
+          guards the deduplication logic itself. It cannot catch a restaurant
+          entered twice again (R4): the extra id would be dropped here without
+          any failure. The test that catches that case is not_null on
+          fct_order_line.restaurant_key, which fails as soon as the dropped
+          id still has orders that find no restaurant.
         tests:
           - unique
           - not_null

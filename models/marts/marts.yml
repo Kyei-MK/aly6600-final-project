@@ -17,11 +17,13 @@ models:
       - name: order_line_key
         description: >
           Hash of (order_id, item_id), the grain of this table. Must be
-          unique. The raw export held 23 of these pairs twice (O7), and in
-          Milestone 2 the second copies added 433.98 to delivered sales (S1).
-          A duplicate here means the fold in int_order_lines has failed and
-          gross_sales_amount, net_sales_amount and commission_amount are all
-          overstated by the copied line.
+          unique. The raw export held 23 of these pairs twice (O7). Only 3
+          are true copies (orders 101459, 101898 and 102579), and the 2
+          delivered ones are worth 33.09 of sales. A duplicate key here means
+          int_order_lines stopped combining a pair, so one item would appear
+          on two rows and every join from the line to an item report would
+          count it twice, overstating gross_sales_amount, net_sales_amount
+          and commission_amount by that line.
         tests:
           - unique
           - not_null
@@ -52,7 +54,10 @@ models:
           Points at the dim_restaurant version in force on the order date.
           commission_amount is computed through this join, so a missing key
           would leave the line with no commission and understate what
-          MetroEats earned from that restaurant.
+          MetroEats earned from that restaurant. This not_null test is also
+          the real guard against a restaurant entered twice (R4).
+          int_restaurants keeps one id per name, so if the dropped id still
+          has orders, those lines find no restaurant and fail here.
         tests:
           - not_null
           - relationships:
