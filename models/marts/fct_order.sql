@@ -1,4 +1,4 @@
-{{ config(materialized='table') }}
+{{ config(materialized='table', cluster_by=['date_key', 'customer_key']) }}
 
 -- fct_order   (companion fact at the order grain)
 -- Grain: one row per customer order, 2,600 rows.
