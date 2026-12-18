@@ -5,7 +5,7 @@ Kwaku Kyei Manu, Northeastern University, Fall 2026
 
 This repository turns a messy food delivery export into a tested star schema in BigQuery and a Tableau dashboard that reads it. Everything a new team member needs is here: the raw data, the dbt project that builds the warehouse, the SQL I used to check it, and the steps to run it from nothing.
 
-**Dashboard:** TABLEAU_PUBLIC_LINK
+**Dashboard:** Tableau workbook `dashboard/MetroEats_Dashboard.twbx`, with a screenshot in `dashboard/metroeats_tableau_dashboard.png`.
 **Repository:** https://github.com/Kyei-MK/aly6600-final-project
 
 ---
@@ -38,7 +38,7 @@ The project ran in four milestones, and each one changed what I believed about t
 | 1 | Profiled all five tables and normalized `orders` to 3NF | The export mixes two grains in one row. Tip is an order value copied onto every line, so `SUM(tip)` reported almost double the real 5,831.50 |
 | 2 | Built the 3NF tables with CTAS and asked the same questions of the flat and the 3NF shapes | Grain decides whether an answer is right far more than the number of joins does |
 | 3 | Designed a Kimball star schema and built it with dbt, with Type 2 history and 67 tests | A star gives the short queries of a flat table and the correctness of 3NF, as long as the grain is declared first |
-| 4 | Fixed the issues my instructor raised, connected Tableau to the star and documented the whole pipeline | The cleaning rule I trusted for three milestones was throwing real sales away |
+| 4 | Fixed the issues my instructor raised, built a dashboard on the star and documented the whole pipeline | The cleaning rule I trusted for three milestones was throwing real sales away |
 
 The business process modeled is **customer food ordering**, the moment a customer checks out with one restaurant and the order goes to a driver. Every question in this project, from monthly sales to commission by partner to busy hours, measures that one event from a different side.
 
@@ -211,30 +211,46 @@ The unique test on `int_restaurants.restaurant_name` cannot fail, because ROW_NU
 
 ## 7. The dashboard
 
-**Tool.** Tableau, connected live to the BigQuery dataset `final_project`. The data source is `fct_order_line` related to all seven dimensions on their surrogate keys, so every view queries the star schema and none of them touches the raw export.
+**Tool.** Tableau Desktop. The packaged workbook is `dashboard/MetroEats_Dashboard.twbx`, which carries its own extract, so it opens without any connection. It reads `data/dashboard/metroeats_star.csv`, the result of `sql/KwakuKyeiManu_ProjectMilestone4_DashboardExtract.sql`, which joins `fct_order_line` to `dim_date`, `dim_time_of_day`, `dim_restaurant` and `dim_order_profile` on their surrogate keys. With no filters the KPIs match the D1 check to the cent (83,144.88, 2,303, 13,764.00, 12.5%).
 
-**Title.** Where MetroEats earns, and where it is exposed.
+**Why an extract and not a live connection.** Tableau's Google sign in on my Mac could list my projects but never showed the `final_project` dataset, and the JDBC connector needed a driver that was not installed. The extract is one query over the star, so the dashboard still reads only the dimensional model.
 
-**Link.** TABLEAU_PUBLIC_LINK
-**Screenshot.** `dashboard/metroeats_dashboard.png`
+**Screenshot.** `dashboard/metroeats_tableau_dashboard.png`.
 
-| View | Business question | What it shows | Check query |
-|---|---|---|---|
-| KPI band | How big is the business and how much is lost to cancellation? | delivered net sales 83,144.88, delivered orders 2,303, average order value 36.10, commission 13,764.00, cancellation rate 11.4% | D1 |
-| Monthly trend | Is the August peak a trend or one good month? | net sales by full month with a three month moving average | D2 |
-| Commission by city | Which partners carry the commission in each city, and which of them have left? | restaurants ranked by 2024 commission, coloured by active or inactive | D3 |
-| Demand by hour | When should drivers be on the road? | delivered orders by hour, weekday against weekend | D4 |
-| Loyalty tiers | Do higher tiers order more often or spend more? | orders per customer and average order value by the tier held on each order date | D5 |
+![MetroEats Tableau dashboard](dashboard/metroeats_tableau_dashboard.png)
 
-**Interactive filters.** City (`dim_restaurant.city`), Cuisine (`dim_restaurant.cuisine`) and Loyalty tier (`dim_customer.loyalty_tier`) apply to every view.
+### The question it answers
 
-**The story a manager can act on.**
+**Where should MetroEats act first to protect its revenue?** The KPI band and three views answer it in order, each one ruling something in or out, and a text panel on the dashboard states the action they lead to. All three filters apply to every sheet.
 
-1. Sales were flat through 2024 apart from August. The moving average never leaves a band between 5,956.61 and 6,755.01, so driver capacity should be planned on the steady level, not the peak.
-2. Commission is concentrated. In Seattle one partner, Smoke Stack #3, earns 67.7% of the city's commission, and in San Francisco and Portland the top partner holds about 60%. Losing one restaurant there would take most of a city's revenue with it.
-3. Some of that concentration has already been lost. 13.8% of 2024 commission came from partners that are inactive today, rising to 40.6% in Portland, 36.4% in Denver and 31.5% in Boston. These cities need new partners first.
-4. Demand peaks at dinner, 18:00 to 20:00, on every kind of day, while weekend lunch starts an hour later than weekday lunch, so shifts should move with it.
-5. Loyalty tier does not change behaviour much. Bronze customers order slightly more often than Gold, and the gap in average order value is under two dollars, so the tier programme is not driving frequency.
+| Step | View | Business question | What it shows | Check |
+|---|---|---|---|---|
+| 0 | KPI band | How big is the business, and how much of MetroEats' own revenue is already at risk? | delivered net sales 83,144.88, delivered orders 2,303, commission earned 13,764.00, **12.5% of commission from partners who have left**. The cancellation rate (11.4%) is in the D1 check | D1 |
+| 1 | Monthly trend | Is demand growing on its own? | delivered net sales by full month, January 2024 to January 2025 (the four days of February 2025 are filtered out). The three month moving average in D2 stays between 5,956.61 and 6,755.01, so demand is flat and growth will not rescue a lost partner | D2 |
+| 2 | Commission by city | Which partners carry each city, and who has already left? | every restaurant's commission grouped by city and sorted, orange for partners now inactive, with the date of their last delivered order in the tooltip. Shares of city commission come from D3 | D3 |
+| 3 | Demand by hour | When does a replacement partner, and the drivers serving it, need to be open? | delivered orders by hour, weekday against weekend. Dinner, 18:00 to 20:00, is the peak every day, and weekend lunch starts an hour later | D4 |
+| supporting check | Loyalty tiers | Would loyalty spending be a better lever? | kept in SQL rather than on the dashboard: average order value and orders per customer by tier. The spread is 1.68 an order and under half an order per customer, so it would not | D5 |
+
+### The insight
+
+The source keeps only a current active flag, with no end date, so in Milestone 2 I could not say when partners left. The star can, because each partner's last delivered order is a date on the fact. **All 11 inactive partners stopped trading during 2024, between 10 May and 21 November.** Together they earned 1,726.77, one dollar in every eight of MetroEats' commission, and they carried 38.6% of Portland's commission (Green Fork, last order 19 October), 31.7% of Denver's and 29.6% of Boston's (El Toro #4, the city's top earner, last order 14 August). The partners who remain are just as concentrated: Smoke Stack #3 earns 67.0% of Seattle's commission, Bangkok Bites #4 59.3% of San Francisco's, and Sakura House #4 is now Portland's only partner.
+
+**Recommended action (shown on the dashboard).** Put partner retention ahead of customer marketing. Protect the single partners that carry Seattle, San Francisco and Portland, and recruit replacements in Portland, Denver and Boston that are open for the dinner peak.
+
+### Why these filters and KPIs
+
+- **City** (`dim_restaurant.city`), because the action is decided city by city.
+- **Cuisine** (`dim_restaurant.cuisine`), because a replacement partner is recruited for a cuisine the city has lost.
+- **Activity Status** (`dim_restaurant.activity_status`), because it isolates the partners who left. Set to Inactive, the trend line stops after November 2024, which shows the exits in one click.
+- **Commission** rather than sales is the headline money KPI, because commission is the part of each order MetroEats keeps. The share from partners who left turns the risk into one number.
+
+### How it queries the star
+
+- One data source, built by one query over the star: `fct_order_line` joined to four dimensions on their surrogate keys. No raw table, staging view or snapshot is used.
+- The joins are inner joins, which is safe because the dbt tests (not_null and relationships on every foreign key) prove every fact row finds its dimension row. The extract keeps all 4,988 lines, so nothing is lost.
+- Selecting only the columns the views need keeps the extract small (26 columns). Each measure is defined once, as a Tableau calculated field: delivered net sales, distinct delivered orders, delivered commission and the share from partners who left. Every view and KPI reuses them, so the numbers cannot drift apart, and orders are counted with COUNTD so an order with several lines counts once.
+- The marts are tables, not views, and `fct_order_line` is clustered on `date_key` and `restaurant_key`, the columns the views filter by, so BigQuery scans less for each query.
+- Measures are calculated fields over the fact (for example `COUNTD` of order_id for orders), so no view ever sums an order value at the line grain.
 
 `sql/KwakuKyeiManu_ProjectMilestone4_DashboardChecks.sql` asks the star the same question each view asks (D1 to D5), so any number on the dashboard can be checked against SQL.
 
@@ -242,24 +258,34 @@ The unique test on `int_restaurants.restaurant_name` cannot fail, because ROW_NU
 
 ## 8. Assumptions and limitations
 
-I would rather state these plainly than let a chart hide them.
+Each limit below comes with what it does to the numbers, because a limitation without a consequence tells a reader nothing.
 
-- **History starts on the day of the first snapshot.** The export stores loyalty tier and commission rate as current values only, so every 2024 order joins to a first version opened on 1900-01-01. Type 2 protects every change from now on, but it cannot rebuild history nobody recorded. Tier and commission on past orders are today's values.
-- **The repeated order lines are treated as real lines.** 23 (order_id, item_id) pairs appear twice. The 3 that are identical after cleaning are kept once, and the other 20 are added together as two lines of the same item. This follows my instructor's reading and adds 400.89 of delivered sales that my earlier lower quantity rule had dropped. The source owner has still not confirmed which reading is right.
-- **The placeholder quantity is unknown, not zero.** 61 lines keep their row but add no units or sales.
-- **A missing discount is read as no discount** in net sales, and a missing tip stays NULL. Both are stated rather than hidden.
-- **Two drivers have deliveries dated before their hire date** (51 orders) and three customers ordered before they signed up. These rows are kept and flagged in the profiling, not corrected.
-- **The Type 2 demonstration changed a raw table.** To show Type 2 working I ran one UPDATE on `customers` in `final_project`. In a real project the raw data would land in its own dataset and never be edited, and I would do that from the first day next time.
-- **Item names are placeholders.** Every item is "Item" and an id, so the dashboard labels items by category and id.
-- **February 2025 is partial** and is excluded from trends through `dim_date.month_coverage`.
-- **Tableau Public stores an extract.** The published dashboard is a snapshot of the star at the time of publishing. The workbook itself connects live to BigQuery.
-- **Lifetime value is a known extension, not built.** If it were added, `int_customer_value` would read `int_order_lines` and feed a Type 1 `value_tier` on `dim_customer`. It must not read `fct_order_line`, because the fact already reads `dim_customer` and the three models would form a loop that dbt refuses to build.
+| Limitation | Consequence |
+|---|---|
+| **History starts on the day of the first snapshot.** The export stores loyalty tier and commission rate as current values only, so every past order joins to a first version opened on 1900-01-01. | Tier and commission on 2024 orders are today's values. If a restaurant's rate changed during 2024, its 2024 commission is wrong by that difference and nothing in the data shows it. Type 2 protects only changes from December 2026 onward. |
+| **The 20 repeated items that differ are treated as two real lines.** This follows my instructor's reading, and the source owner has not confirmed it. | It adds 400.89 to delivered gross. If the second rows were really corrections, sales are overstated by that much. |
+| **Partner exit dates are inferred.** The last delivered order is used as the date a partner left. | A partner who stopped getting orders but stayed on contract would look like an exit, and the true end date could be later. The dates show when revenue stopped, not when a contract ended. |
+| **The placeholder quantity is unknown, not zero.** 61 lines keep their row but add no units or sales. | Sales and units are understated by whatever those 61 lines really held. In the raw export the 99 rows carried 47.1% of line_total, so treating them as real would have been far worse. |
+| **A missing discount is read as no discount** in net sales, and a missing tip stays NULL. | Net sales are slightly overstated if any of the 15.6% of lines without a recorded discount had one. Average tip uses only orders where a tip was recorded. |
+| **Two drivers have 51 deliveries dated before their hire date**, and three customers ordered before they signed up. The rows are kept. | Any tenure measure, such as orders in a driver's first month, would be wrong for those people until the source owner fixes the dates. |
+| **The Type 2 demonstration changed a raw table.** One UPDATE on `customers` moved customer 12 from Bronze to Silver. | `final_project.customers` no longer matches `data/raw/customers.csv`. A fresh load gives 200 rows in `dim_customer`, my build gives 201. |
+| **Item names are placeholders** ("Item" and an id). | The dashboard cannot name best sellers, only categories. |
+| **February 2025 holds four days.** | It is excluded from every trend through `dim_date.month_coverage`, and the KPIs include it, so they cover January 2024 to 4 February 2025. |
+| **The dashboard reads an extract, not a live connection.** | It is a copy of the star at the time of the extract. After a dbt rebuild, rerun the extract query and refresh the data source, or the dashboard will show old numbers. |
+| **Lifetime value is designed, not built.** If added, `int_customer_value` must read `int_order_lines` and feed a Type 1 `value_tier` on `dim_customer`. | Reading `fct_order_line` instead would create a loop (the fact already reads `dim_customer`) and dbt would refuse to build. |
 
 ---
 
 ## 9. Setup instructions
 
-You need a Google Cloud project with BigQuery, and either the dbt platform (dbt Studio) or dbt Core on your own machine.
+### 9.0 What you need
+
+| Need | Detail |
+|---|---|
+| Google Cloud project with BigQuery | billing enabled, because the Type 2 demonstration runs an UPDATE, which the free sandbox blocks |
+| A service account and JSON key | roles **BigQuery Data Editor** and **BigQuery Job User**, created under IAM & Admin, Service Accounts, then Keys, Add key, JSON. Keep the key outside the repository |
+| dbt | either the dbt platform (dbt Studio) or dbt Core **1.10 or later** with `dbt-bigquery`. The YAML uses the `arguments:` form for generic tests, which older versions reject |
+| Tableau Desktop or the free Tableau Reader | to open `MetroEats_Dashboard.twbx` |
 
 ### 9.1 Load the raw data into BigQuery
 
@@ -299,7 +325,8 @@ git clone https://github.com/Kyei-MK/aly6600-final-project.git
 cd aly6600-final-project
 python -m venv .venv
 source .venv/bin/activate          # Windows: .venv\Scripts\activate
-pip install dbt-bigquery
+pip install "dbt-bigquery>=1.10"
+dbt --version                      # should show 1.10 or later
 ```
 
 Create `~/.dbt/profiles.yml` outside the repository. The profile name must be `default`, because that is what `dbt_project.yml` asks for.
@@ -333,7 +360,9 @@ SET @@dataset_id = 'final_project';
 
 ### 9.5 Open the dashboard
 
-Open the published link above, or open `dashboard/MetroEats_Dashboard.twbx` in Tableau Desktop. To connect it to your own copy, choose Data, Edit Data Source, sign in to Google BigQuery and select your project and the `final_project` dataset.
+Open `dashboard/MetroEats_Dashboard.twbx` in Tableau Desktop or Tableau Reader. To show your own build, run `sql/KwakuKyeiManu_ProjectMilestone4_DashboardExtract.sql` in BigQuery, choose Save Results, CSV (local file), save it over `data/dashboard/metroeats_star.csv`, then in Tableau choose Data, metroeats_star, Edit Data Source and point it at the new file.
+
+With no filters the KPIs should match D1 in the check file: 83,144.88, 2,303, 13,764.00 and 12.5%.
 
 ---
 
@@ -346,6 +375,7 @@ Open the published link above, or open `dashboard/MetroEats_Dashboard.twbx` in T
 | The `order_line_key` annotation claimed the second copies added 433.98 | Corrected. Only 3 pairs are true copies, and the 2 delivered ones are worth 33.09 |
 | My DDL notes said BigQuery has no column default for 9999-12-31 and 'Y' | It does. The DDL now declares both defaults, and the note explains that dbt still sets the values itself because CREATE TABLE AS SELECT never uses defaults |
 | The lifetime value extension pointed an intermediate model at a mart and formed a loop | Section 8 now builds it from `int_order_lines`, which sits upstream of both |
+| (my own addition) The DDL clustered both facts but the dbt models did not | `fct_order_line` and `fct_order` now set `cluster_by` to match the DDL, which the dashboard benefits from |
 
 ---
 
@@ -356,6 +386,7 @@ aly6600-final-project/
 ├── README.md                 this file
 ├── dbt_project.yml           staging and intermediate as views, marts as tables
 ├── data/raw/                 the five source CSV files, unchanged
+├── data/dashboard/           metroeats_star.csv, the extract the dashboard reads
 ├── models/
 │   ├── staging/              sources.yml, staging.yml, five stg_ models
 │   ├── intermediate/         intermediate.yml, four int_ models
@@ -364,8 +395,9 @@ aly6600-final-project/
 ├── tests/                    five custom SQL tests
 ├── analyses/                 type2_change_demo.sql
 ├── sql/                      star schema DDL, window function queries,
-│                             Type 2 walkthrough, dashboard check queries
-├── dashboard/                Tableau workbook and dashboard screenshot
+│                             Type 2 walkthrough, dashboard checks and extract,
+│                             queries run in the recorded presentation
+├── dashboard/                MetroEats_Dashboard.twbx and its screenshot
 └── docs/images/              ERDs, DAG and dbt run evidence
 ```
 
@@ -381,4 +413,4 @@ Google Cloud. (n.d.). *Specify default column values*. BigQuery documentation. R
 
 Kimball, R., & Ross, M. (2013). *The data warehouse toolkit: The definitive guide to dimensional modeling* (3rd ed.). Wiley.
 
-Tableau. (n.d.). *Google BigQuery*. Tableau Desktop and Web Authoring Help. Retrieved December 18, 2026, from https://help.tableau.com/current/pro/desktop/en-us/examples_googlebigquery.htm
+Tableau. (n.d.). *Text file*. Tableau Desktop and Web Authoring Help. Retrieved December 18, 2026, from https://help.tableau.com/current/pro/desktop/en-us/examples_text.htm
